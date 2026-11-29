@@ -90,18 +90,21 @@ the origin was forbidden).
   refining the `-32600` assignment in SPEC-0044-R05) MUST return JSON-RPC error code
   `-32602` (`Invalid params`) with HTTP status `400`.
 - **SPEC-0050-R05** Client authentication refusals on `/mcp/` routes (`writeRefusal`)
-  MUST return a JSON-RPC 2.0 error body with `"id": null` and error codes in the
-  JSON-RPC reserved server error range:
+  MUST return a JSON-RPC 2.0 error body with `"id": null` and custom error codes in the
+  JSON-RPC reserved server error range (`-32000` to `-32099`):
   - Unauthenticated (missing, expired, or invalid token): code `-32007` (HTTP `401`)
   - Forbidden (insufficient scope): code `-32008` (HTTP `403`)
   - Authorization server unavailable: code `-32009` (HTTP `503`)
-  The Gateway MUST preserve all security and transport headers on these responses,
-  including `WWW-Authenticate`, `Cache-Control: no-store`, and `Retry-After`.
+  These codes are custom to Kavrynt; standard MCP SDKs do not programmatically interpret
+  them and rely on `error.message` and the HTTP status. The Gateway MUST preserve all
+  security and transport headers on these responses, including `WWW-Authenticate`
+  (with challenge details on `401` and `403`), `Cache-Control: no-store`, and `Retry-After`.
 - **SPEC-0050-R06** Requests targeting an unregistered server route or an
-  unforwarded subpath MUST return JSON-RPC error code `-32010` 
-  (`Route not found`) with HTTP status `404`. (Code `-32010` in the reserved
-  server error range is used instead of `-32601` so MCP clients can
-  distinguish an infrastructure routing failure from an unimplemented JSON-RPC method).
+  unforwarded subpath MUST return custom JSON-RPC error code `-32010` 
+  (`Route not found`) with HTTP status `404`. Code `-32010` is custom to Kavrynt in
+  the reserved server error range (not standard across MCP SDKs) and is used
+  instead of `-32601` so MCP clients can distinguish an infrastructure routing
+  failure from an unimplemented JSON-RPC method.
 - **SPEC-0050-R07** Gateway and upstream infrastructure failures MUST return
   error codes in the JSON-RPC reserved server error range (`-32000` to
   `-32099`):
@@ -135,6 +138,10 @@ the origin was forbidden).
   without an Authorization header, then the response has HTTP status `401`,
   header `WWW-Authenticate` containing the challenge, and body
   `{"jsonrpc":"2.0","id":null,"error":{"code":-32007,"message":"login required"}}` (SPEC-0050-R01, SPEC-0050-R02, SPEC-0050-R05, SPEC-0050-R08).
+- Given client authentication enabled, when a request is sent with an invalid or
+  insufficiently scoped token, then the response has HTTP status `403`,
+  header `WWW-Authenticate` containing the error challenge, and body
+  `{"jsonrpc":"2.0","id":null,"error":{"code":-32008,"message":"forbidden: insufficient scope"}}` (SPEC-0050-R01, SPEC-0050-R02, SPEC-0050-R05, SPEC-0050-R08).
 - Given a `POST` request to an `/mcp/` route with `Content-Type: text/plain`,
   when checked by the Gateway, then the response has HTTP status `415` and body
   `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"MCP requests must be POSTed with Content-Type: application/json"}}` (SPEC-0050-R01, SPEC-0050-R02, SPEC-0050-R03, SPEC-0050-R08).
@@ -170,9 +177,24 @@ This change affects MCP clients communicating over Streamable HTTP on `/mcp/`
 routes. Clients that parse JSON-RPC error bodies will now receive actionable
 error structures instead of unhandled transport errors. It refines SPEC-0044-R05
 by returning standard JSON-RPC 2.0 error code `-32602` (`Invalid params`)
-instead of `-32600` for invalid `tools/call` `params.name`. HTTP status codes
-and audit event records remain unchanged. No CRD changes or Helm value changes
-are required.
+instead of `-32600` for invalid `tools/call` `params.name`.
+
+**Custom JSON-RPC Error Codes (`-32007` to `-32010`):**
+Error codes `-32007` (unauthenticated), `-32008` (forbidden), `-32009` (auth server
+unavailable), and `-32010` (route not found) are custom to Kavrynt. They fall
+within the JSON-RPC 2.0 specification's reserved server error range (`-32000` to
+`-32099`). While compliant with JSON-RPC 2.0, standard MCP SDKs (such as the
+official Model Context Protocol TypeScript and Python SDKs) do not define or
+interpret these specific numeric codes programmatically; SDKs and agent models
+treat them as server errors and rely on the descriptive `error.message`.
+Standard HTTP headers (`WWW-Authenticate` on `401` and `403`, `Retry-After` on
+`503`, and `Cache-Control: no-store`) and HTTP status codes (`401`, `403`, `404`,
+`503`) are strictly preserved alongside the JSON-RPC error body, ensuring
+HTTP-level clients, proxies, and OAuth token challenges continue operating
+without disruption.
+
+HTTP status codes and audit event records remain unchanged. No CRD changes or
+Helm value changes are required.
 
 ## Documentation
 
