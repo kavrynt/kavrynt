@@ -1,4 +1,4 @@
-# SPEC-0050: kavryctl flag parsing migration to pflag
+# SPEC-0051: kavryctl flag parsing migration to pflag
 
 | Field | Value |
 | --- | --- |
@@ -84,24 +84,24 @@ Resolving #172 safely and robustly requires a deliberate migration of
 
 ## Requirements
 
-- **SPEC-0050-R01** Every `kavryctl` subcommand that accepts flags and positional
+- **SPEC-0051-R01** Every `kavryctl` subcommand that accepts flags and positional
   arguments (`register`, `unregister`, `inspect`, `validate`, `export`,
   `import`, `upgrade`, `rollback`, `doctor`, and `audit verify`) MUST support
   interspersed flags, parsing flags correctly regardless of whether they appear
   before, after, or between positional arguments.
-- **SPEC-0050-R02** All single-letter shorthand flags (`-n` for `--namespace`,
+- **SPEC-0051-R02** All single-letter shorthand flags (`-n` for `--namespace`,
   `-A` for `--all-namespaces`, and `-o` for `--output` / `-o <file>`) MUST be
   bound as native shorthands using `pflag`'s shorthand methods (`StringVarP`,
   `BoolVarP`, `StringP`) rather than as duplicate long flags.
-- **SPEC-0050-R03** When flag parsing fails on any `kavryctl` subcommand (due to
+- **SPEC-0051-R03** When flag parsing fails on any `kavryctl` subcommand (due to
   an unknown flag, invalid flag value, or missing flag argument), `kavryctl`
   MUST write the error message and the command's usage to standard error,
   MUST NOT write to standard output, and MUST exit with code `2`.
-- **SPEC-0050-R04** Help output requested via `-h`, `--help`, or
+- **SPEC-0051-R04** Help output requested via `-h`, `--help`, or
   `kavryctl help <command>` MUST write to standard output, MUST exit with code
   `0`, and MUST present long flags and their shorthands in POSIX format
   (e.g. `-n, --namespace string`).
-- **SPEC-0050-R05** `kavryctl`'s CLI package (`internal/kavryctl/cli`) MUST use
+- **SPEC-0051-R05** `kavryctl`'s CLI package (`internal/kavryctl/cli`) MUST use
   `github.com/spf13/pflag` for all command `FlagSet` instances, MUST standardize
   nested subcommands (`audit verify`) to use a `pflag`-backed `FlagSet` instead of
   manual argument loop scanning, and MUST NOT import Go's standard library `flag` package.
@@ -111,20 +111,20 @@ Resolving #172 safely and robustly requires a deliberate migration of
 - Given an existing `MCPServer` `payments` in namespace `team-a`, when a user runs
   `kavryctl inspect payments -n team-a` or `kavryctl inspect -n team-a payments`,
   then both invocations resolve namespace `team-a` and server `payments`, write
-  the inspected output to standard output, and exit `0` (SPEC-0050-R01, SPEC-0050-R02).
+  the inspected output to standard output, and exit `0` (SPEC-0051-R01, SPEC-0051-R02).
 - Given a user runs `kavryctl list -A` or `kavryctl list --all-namespaces`,
   then all namespaces are queried without an unknown shorthand error and the
-  command exits `0` (SPEC-0050-R02).
+  command exits `0` (SPEC-0051-R02).
 - Given a user passes an unknown flag (such as `kavryctl list --bogus` or
   `kavryctl inspect payments -x`), then an unknown flag error and usage are
   written to standard error, standard output is empty, and the command exits `2`
-  (SPEC-0050-R03).
+  (SPEC-0051-R03).
 - Given a user runs `kavryctl <command> --help` or `kavryctl help <command>`,
   then the command synopsis and flags (including `-h`, `--help` and any shorthands)
   are written to standard output, standard error is empty, and the command exits
-  `0` (SPEC-0050-R04).
+  `0` (SPEC-0051-R04).
 - Given a source code inspection of `internal/kavryctl/cli/`, no Go file imports
-  the standard library `flag` package (SPEC-0050-R05).
+  the standard library `flag` package (SPEC-0051-R05).
 
 ## Security and privacy
 
