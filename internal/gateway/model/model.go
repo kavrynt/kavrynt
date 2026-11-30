@@ -20,7 +20,8 @@ type Route struct {
 	TokenExchange *kavryntv1alpha1.MCPServerTokenExchange `json:"-"`
 	// Tools maps each tool of the server's last successful discovery to
 	// its recorded behavior hints, for the policy input (SPEC-0028). It is
-	// never modified after the route is built.
+	// nil without a current discovery and empty when one listed no tools.
+	// It is never modified after the route is built.
 	Tools map[string]map[string]bool `json:"-"`
 	// SessionAffinity sends every request of an MCP session to the pod of
 	// the endpoint's Service that started it (SPEC-0026).
