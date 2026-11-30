@@ -640,17 +640,18 @@ func newTrafficMetrics(registry prometheus.Registerer) *trafficMetrics {
 
 // toolLabel returns the label of a called tool. With a discovery on record
 // for the route, only its discovered tools are named and any other name is
-// "other", so hallucinated or hostile names cannot take the label slots. A
-// route without a discovery (the Operator skips servers that need the
-// caller's token) has no list to check against: its first names seen, up to
-// the per-route cap, are used.
+// "other", so hallucinated or hostile names cannot take the label slots; a
+// discovery that listed no tools names none. A route without a discovery
+// (discovered is nil; the Operator skips servers that need the caller's
+// token) has no list to check against: its first names seen, up to the
+// per-route cap, are used.
 func (m *trafficMetrics) toolLabel(route, tool string, discovered map[string]map[string]bool) string {
 	label := sanitizeLabel(tool, maxToolLength)
 	switch label {
 	case labelNone, labelUnknown, labelInvalid:
 		return label
 	}
-	if len(discovered) == 0 {
+	if discovered == nil {
 		return m.tools.admit(route, label)
 	}
 	if _, ok := discovered[label]; ok {

@@ -383,6 +383,26 @@ func TestTrafficMetricsLabelOnlyDiscoveredToolsAndKnownMethods(t *testing.T) {
 	}
 }
 
+// A discovery that listed no tools is still a discovery: no name a caller
+// sends becomes a label value, and none takes a slot of the per-route cap.
+func TestTrafficMetricsEmptyDiscoveryNamesNoTools(t *testing.T) {
+	h := trafficHandler(t, func(*http.Request) (*http.Response, error) {
+		return jsonResponse(http.StatusOK, `{"result":{}}`), nil
+	})
+	h.table.Replace([]model.Route{{
+		Name: "team-a.demo", Version: "0.1.0", Transport: "http", Endpoint: "http://demo.test/mcp",
+		Tools: map[string]map[string]bool{},
+	}}, time.Now())
+	for i := 0; i < 5; i++ {
+		post(h, fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"guess_%d"}}`, i), nil)
+	}
+	metrics := scrape(t, h)
+	requireSeries(t, metrics, `kavrynt_gateway_mcp_requests_total{method="tools/call",outcome="ok",route="team-a.demo",tool="other"} 5`)
+	if strings.Contains(metrics, `tool="guess_`) {
+		t.Fatal("metrics contain a caller-chosen tool label for a route whose discovery listed no tools")
+	}
+}
+
 // A server that renames its tools at every discovery cannot add more than the
 // per-route cap of tool label values over the Gateway's lifetime.
 func TestTrafficMetricsBoundToolLabelsAcrossDiscoveries(t *testing.T) {
