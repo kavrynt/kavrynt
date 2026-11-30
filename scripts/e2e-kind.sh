@@ -1403,8 +1403,10 @@ STREAM_SECONDS=$(($(date +%s) - STREAM_START))
 grep --fixed-strings --quiet ': open' "${TEMP_DIR}/stream-body" || fail "the event stream never opened: $(cat "${TEMP_DIR}/stream-body")"
 [ "${STREAM_SECONDS}" -ge 5 ] && [ "${STREAM_SECONDS}" -le 120 ] ||
   fail "the event stream ended after ${STREAM_SECONDS} s, want between its token's expiry (5 s) and 120 s"
-curl --fail --silent --show-error "${GATEWAY_URL}/metrics" |
-  grep --quiet "outcome=\"token_expired\",route=\"${SERVER_ID}\"" ||
+# The metrics are read in full before grep: under pipefail, grep --quiet
+# exiting on its first match fails curl (exit 23) and the pipeline.
+METRICS="$(curl --fail --silent --show-error "${GATEWAY_URL}/metrics")"
+grep --quiet "outcome=\"token_expired\",route=\"${SERVER_ID}\"" <<<"${METRICS}" ||
   fail "the Gateway did not record the ended stream as token_expired"
 
 # Verifies SPEC-0042-R03, SPEC-0042-R04, and SPEC-0042-R06. The stateful
@@ -1438,8 +1440,8 @@ for _ in 1 2 3 4 5; do
 done
 STATUS="$(bound_call "${OTHER_TOKEN}" "${BOUND_SESSION}" "${BOUND_LIST}")"
 [ "${STATUS}" = "404" ] || fail "another caller's session answered HTTP ${STATUS}, want 404"
-curl --fail --silent --show-error "${GATEWAY_URL}/metrics" |
-  grep --quiet "outcome=\"session_not_found\",route=\"${BOUND_ROUTE}\"" ||
+METRICS="$(curl --fail --silent --show-error "${GATEWAY_URL}/metrics")"
+grep --quiet "outcome=\"session_not_found\",route=\"${BOUND_ROUTE}\"" <<<"${METRICS}" ||
   fail "the Gateway did not record another caller's session as session_not_found"
 kubectl --context "${KUBE_CONTEXT}" -n "${CONTROL_NAMESPACE}" rollout restart deployment/kavrynt-gateway >/dev/null
 kubectl --context "${KUBE_CONTEXT}" -n "${CONTROL_NAMESPACE}" rollout status deployment/kavrynt-gateway --timeout=180s
@@ -1645,7 +1647,8 @@ package kavrynt.authz
 decision := {
 REGO
 for ((i = 1; i <= 180; i++)); do
-  if curl --fail --silent "${GATEWAY_URL}/metrics" | grep --quiet '^kavrynt_gateway_policy_load_failures_total [1-9]'; then
+  METRICS="$(curl --fail --silent "${GATEWAY_URL}/metrics" || true)"
+  if grep --quiet '^kavrynt_gateway_policy_load_failures_total [1-9]' <<<"${METRICS}"; then
     break
   fi
   [ "${i}" -lt 180 ] || fail "the Gateway never reported the broken policy update"
