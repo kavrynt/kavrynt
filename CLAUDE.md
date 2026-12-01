@@ -562,5 +562,5 @@ issue numbers, and update it when a release ships.
 git fetch --tags origin && git describe --tags --abbrev=0 origin/main
 gh issue list -R kavrynt/kavrynt --state open --label accepted
 gh pr list -R kavrynt/kavrynt --state open
-grep -l '| Status | Draft' specs/*/spec.md
+grep -l '| Status | Draft' specs/[0-9]*/spec.md
 ```
