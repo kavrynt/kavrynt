@@ -79,6 +79,7 @@ the origin was forbidden).
   request with an `id`. For `GET` and `DELETE` requests, JSON-RPC notifications
   (requests without an `"id"`), JSON-RPC batches (array bodies), or whenever the
   body could not be parsed as a JSON-RPC request, `"id"` MUST be `null`.
+  The Gateway MUST NOT read a request body only to fill in `"id"`: an answer given before the body is read (shape, origin, and authentication checks; SPEC-0044-R03) carries `"id": null`.
 - **SPEC-0050-R03** Invalid client requests (disallowed browser `Origin`, disallowed
   HTTP methods, request path containing `.` or `..` segments, `POST` requests
   without `Content-Type: application/json`, `GET` or `DELETE` requests carrying a body,
