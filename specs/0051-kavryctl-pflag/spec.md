@@ -60,8 +60,9 @@ Resolving #172 safely and robustly requires a deliberate migration of
 - Support interspersed flags across all `kavryctl` subcommands so that flags
   may appear before, after, or between positional arguments (resolving #172).
 - Migrate all `kavryctl` subcommands to `github.com/spf13/pflag` without
-  introducing new external dependencies (`pflag` is already an indirect
-  dependency via `client-go`).
+  adding a new external module to the dependency graph (`pflag` is already
+  present in `go.mod` as an indirect dependency via `client-go` and becomes a
+  direct dependency).
 - Standardize all subcommands, including multi-level subcommands like
   `audit verify`, to use `pflag`-backed `FlagSet` instances instead of manual
   argument slice loops.
@@ -88,7 +89,8 @@ Resolving #172 safely and robustly requires a deliberate migration of
   arguments (`register`, `unregister`, `inspect`, `validate`, `export`,
   `import`, `upgrade`, `rollback`, `doctor`, and `audit verify`) MUST support
   interspersed flags, parsing flags correctly regardless of whether they appear
-  before, after, or between positional arguments.
+  before, after, or between positional arguments. A bare `--` ends flag
+  parsing; all subsequent tokens MUST be treated as positional arguments.
 - **SPEC-0051-R02** All single-letter shorthand flags (`-n` for `--namespace`,
   `-A` for `--all-namespaces`, and `-o` for `--output` / `-o <file>`) MUST be
   bound as native shorthands using `pflag`'s shorthand methods (`StringVarP`,
@@ -96,7 +98,10 @@ Resolving #172 safely and robustly requires a deliberate migration of
 - **SPEC-0051-R03** When flag parsing fails on any `kavryctl` subcommand (due to
   an unknown flag, invalid flag value, or missing flag argument), `kavryctl`
   MUST write the error message and the command's usage to standard error,
-  MUST NOT write to standard output, and MUST exit with code `2`.
+  MUST NOT write to standard output, and MUST exit with code `2`. On
+  `kavryctl audit verify`, a bare leading-dash operand such as `-events.log`
+  (other than `-` for standard input) is parsed as a flag and triggers this
+  error; `./-events.log` (or `-- -events.log`) must be used to name that file.
 - **SPEC-0051-R04** Help output requested via `-h`, `--help`, or
   `kavryctl help <command>` MUST write to standard output, MUST exit with code
   `0`, and MUST present long flags and their shorthands in POSIX format
@@ -123,6 +128,14 @@ Resolving #172 safely and robustly requires a deliberate migration of
   then the command synopsis and flags (including `-h`, `--help` and any shorthands)
   are written to standard output, standard error is empty, and the command exits
   `0` (SPEC-0051-R04).
+- Given a user runs `kavryctl register -- -manifest.yaml`, then `--`
+  terminates flag parsing, `-manifest.yaml` is preserved as the positional
+  manifest path rather than parsed as a flag, and flag parsing does not fail
+  with an unknown-flag error (SPEC-0051-R01).
+- Given a user runs `kavryctl audit verify -events.log`, then `-events.log` is
+  parsed as an unknown flag, an error and usage are written to standard error,
+  and the command exits `2`, whereas `kavryctl audit verify ./-events.log` (or
+  `kavryctl audit verify -- -events.log`) treats it as a file path (SPEC-0051-R03).
 - Given a source code inspection of `internal/kavryctl/cli/`, no Go file imports
   the standard library `flag` package (SPEC-0051-R05).
 
@@ -136,15 +149,26 @@ boundaries (SPEC-0034).
 
 ## Compatibility
 
-- **CLI Compatibility:** Fully backwards-compatible for all existing valid flag
-  invocations. Flags placed after positional arguments, previously rejected with
-  exit `2`, are now accepted.
+- **CLI Compatibility:** Backwards-compatible for standard `--` long flags and
+  single-letter `-` shorthands. Flags placed after positional arguments,
+  previously rejected with exit `2`, are now accepted. **Intentional breaking
+  changes:**
+  - Single-dash long flags accepted by Go's `flag` package (such as
+    `-namespace team-a`) are no longer supported; standard POSIX `--` long
+    flags (`--namespace team-a`) or `-` shorthands (`-n team-a`) must be used
+    instead, aligning `kavryctl` with `kubectl` and POSIX conventions.
+  - On `kavryctl audit verify`, a bare leading-dash filename such as
+    `-events.log` (previously opened as a file because `audit verify` had no
+    `FlagSet`) is now parsed as a flag and fails with exit `2` (SPEC-0051-R03);
+    use `./-events.log` or `-- -events.log` instead. Note that `-` alone
+    continues to read from standard input.
 - **Error Messages:** Error messages for unrecognized flags transition from Go
   `flag` format (`flag provided but not defined: -foo`) to `pflag` format
   (`unknown flag: --foo`).
 - **Dependencies & CRDs:** `github.com/spf13/pflag` is already present in
-  `go.mod` as a dependency of Kubernetes client packages. No new direct
-  dependencies are added. No CRD or Helm value changes are required.
+  `go.mod` as an indirect dependency of Kubernetes client packages; importing it
+  from `internal/kavryctl/cli` makes it a direct dependency, though no new
+  module is added. No CRD or Helm value changes are required.
 
 ## Documentation
 
