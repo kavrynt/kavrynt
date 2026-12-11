@@ -355,7 +355,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// able to drive MCP calls through it (MCP requires servers to validate
 	// Origin against DNS rebinding). Clients that are not browsers send none.
 	if !h.originAllowed(r.Header.Get("Origin")) {
-		writeError(w, http.StatusForbidden, errors.New("origin not allowed; add it with --allowed-origins"))
+		writeError(w, http.StatusForbidden, errors.New("origin not allowed; add it to gateway.config.allowedOrigins (Gateway flag --allowed-origins)"))
 		return
 	}
 
@@ -1290,7 +1290,11 @@ func writeRefusal(w http.ResponseWriter, refusal *clientauth.Refusal) {
 // observe records a proxied request in the metrics, the recent traffic,
 // the console alerts' window, and the dashboards' history.
 func (h *Handler) observe(route string, call mcpCall, outcome string, status int, elapsed time.Duration, bytesIn, bytesOut int64) {
-	method, tool := h.traffic.observe(route, call, outcome, elapsed, bytesIn, bytesOut)
+	var discovered map[string]map[string]bool
+	if r, ok := h.table.Get(route); ok {
+		discovered = r.Tools
+	}
+	method, tool := h.traffic.observe(route, call, outcome, elapsed, bytesIn, bytesOut, discovered)
 	h.recent.add(route, call, outcome, status, elapsed, bytesIn, bytesOut)
 	now := time.Now()
 	h.alertWindow.Record(now, route, method, tool, outcome, elapsed)

@@ -10,19 +10,28 @@ License 2.0** ([ADR-0004](docs/ADR-0004-Apache-2.0-License.md)); releases up to
 here, including this file, is publicly readable: keep internal infrastructure,
 cloud account details, pricing, and customer names out of it.
 
+[AGENTS.md](AGENTS.md) points other coding agents here; this file is the
+contract for every contributor, human or agent. Keep "Current State And Next
+Steps" at the end of this file up to date when a release ships or the plan
+changes.
+
 ## Repository Ownership
 
 | Path | Owns |
 | --- | --- |
 | `cmd/kavryctl`, `internal/kavryctl` | Developer and platform CLI (`cli`, `manifest`) |
-| `cmd/gateway`, `internal/gateway` | MCP routing (`api`, `kube`, `model`, `routing`), web console (`console`), and (future) enforcement |
-| `cmd/operator`, `internal/operator`, `api/v1alpha1`, `config/` | `MCPServer` CRD and reconciliation |
+| `cmd/gateway`, `internal/gateway` | MCP routing (`api`, `kube`, `model`, `routing`), client authentication (`auth`, `clientauth`), policy (`policy`), audit (`audit`), console alerts and history (`alerts`, `history`), web console (`console`) |
+| `cmd/operator`, `internal/operator`, `api/v1alpha1`, `config/` | `MCPServer` CRD and reconciliation (`controller`), tool discovery (`discovery`), Cloud connector (`cloudsync`) |
+| `internal/{egress,mcpmeta,mcpsession,scope,upstreamcred}` | Shared by the Gateway and the Operator: dial-time egress policy, MCP limits, session affinity and caller-bound session IDs, endpoint scope, upstream credentials |
 | `charts/kavrynt` | Umbrella Helm chart; subcharts vendored in `charts/kavrynt/charts/{gateway,k8s-operator}` |
 | `build/Dockerfile` | All runtime images (`--target gateway`, `--target operator`) |
 | `test/e2e`, `scripts/` | Kind end-to-end tests, installers, release contract |
+| `test/{alerts,notifications,dashboards,console,console-smoke}` | Alert rules (`promtool`), notifications (`amtool`), Grafana dashboards, console unit tests, console browser smoke test |
 | `examples/kavryctl` | Sample manifests; CI validates every file here with `kavryctl validate` |
-| `docs/` | ADRs, `RELEASE.md`, `E2E.md`, per-component docs in `docs/components/` |
+| `docs/` | ADRs, `RELEASE.md`, `E2E.md`, `TESTING.md`, `AUTH-SETUP.md`, `DEMO.md`, runbooks in `docs/runbooks/`, per-component docs in `docs/components/` |
 | `specs/` | Feature specifications with requirement IDs ([process](specs/README.md)) |
+| `.claude/` | Subagents and skills (see "Agents") |
+| `ROADMAP.md`, `GOVERNANCE.md`, `MAINTAINERS.md`, `CONTRIBUTING.md`, `SECURITY.md` | Project direction and community process |
 
 Related repositories: the hosted control plane is `kavrynt-cloud`; cloud
 infrastructure is `kavrynt-platform`; the end-to-end lab is `kavrynt-labs`;
@@ -72,6 +81,10 @@ start from a spec in `specs/NNNN-name/` ([process](specs/README.md)).
   `MCPServer`'s readiness and discovery, with a fix and runbook link per
   problem. The report never includes condition messages, endpoints, or
   Secret data; `--anonymize` also hides names and error details.
+- `kavryctl` help (SPEC-0045): `help`, `-h`, and `--help` on every command
+  print to standard output and exit `0`; usage errors go to standard error
+  with exit `2`. An empty `kavryctl list` names the namespace it searched and
+  how to list others (SPEC-0037).
 - `kavryctl export` and `import` (SPEC-0034): registrations as reapplyable
   manifests (environment values redacted unless asked, credential keys
   listed, never Secrets); import checks every document first and writes
@@ -94,6 +107,13 @@ start from a spec in `specs/NNNN-name/` ([process](specs/README.md)).
   `/mcp/<namespace>.<name>`. `stdio` manifests validate but are not proxied.
   Only `POST`, `GET`, and `DELETE` and the route's own path are forwarded,
   sub-paths only with `spec.forwardSubpaths` (SPEC-0029).
+- MCP Streamable HTTP checks on every route (SPEC-0018, baseline protocol
+  revision `2026-07-28`) unless `strictProtocol` is off, which only logs
+  them: a `POST` at `2026-07-28` or later needs `Mcp-Method`; `Mcp-Method`
+  and, when sent, `Mcp-Name` must match the JSON-RPC body; batches and
+  unknown `MCP-Protocol-Version`s get `400`; `Last-Event-ID` passes
+  unchanged. Refusals are `protocol_error` in metrics and `invalid` in
+  audit.
 - Endpoint scope (SPEC-0029): an endpoint that reaches another namespace
   (Service names, short names, and, with `global.endpoints.clusterCIDRs`,
   cluster addresses) is not `Ready` (`EndpointNotAllowed`) unless
@@ -283,8 +303,10 @@ Merging, when the owner asks for it:
 
 - Merge pull requests into `develop` with a merge commit
   (`gh pr merge <n> --merge --delete-branch`), only after every CI check on
-  that pull request has passed. `develop` has no branch protection, so check
-  `gh pr checks <n>` yourself.
+  that pull request has passed. A repository ruleset on `develop` requires a
+  pull request, the Go QA, Trivy, Helm, Kind e2e, and CodeQL checks, resolved
+  review threads, and merge commits only; still check `gh pr checks <n>`
+  yourself.
 - Before merging, also wait for CodeRabbit's review of the latest commit
   (its `CodeRabbit` check) and work every comment it raised
   (`gh api repos/kavrynt/kavrynt/pulls/<n>/comments`): verify the finding
@@ -304,12 +326,32 @@ Merging, when the owner asks for it:
   (`git branch -d`), switch to `develop`, and pull. Never delete `develop`,
   `main`, or `release/*` branches.
 
+## Agents
+
+`.claude/agents/` holds four subagents: `kavrynt-coder` (builds one scoped
+change), `kavrynt-reviewer` and `kavrynt-security` (read-only reviews), and
+`kavrynt-tester` (runs checks, adds tests only). They follow this file; none
+of them commits, pushes, or merges unless the owner asks, and the owner
+merges.
+
+`.claude/skills/` holds the repeatable workflows:
+
+- `weekly-cycle` (owner-invoked): runs the four subagents in order on one task.
+- `cut-release` (owner-invoked): version bump, QA, promotion to `main`, tag,
+  Release workflow, signature checks. Follows [docs/RELEASE.md](docs/RELEASE.md).
+- `e2e-debug`: runs `make e2e-kind` and narrows a failure to the contract
+  check and the smallest fix.
+- `vuln-fix`: fixes a govulncheck, Trivy, or Dependabot finding and proves
+  the gates pass.
+
 ## Commands
 
 ```bash
 make help            # list targets
 make qa              # release contract, spec check, gofmt, race tests, console tests, vet, staticcheck, gosec, govulncheck, helm lint/template/unittest, alert tests
 make test            # go test -race ./...
+make fmt-check vet lint sast vulncheck   # the individual qa gates (gofmt, go vet, staticcheck, gosec, govulncheck)
+make vulncheck-image # govulncheck with the build image's Go (needs Docker)
 make console-test    # web console unit tests (node --test, no npm packages)
 make spec-check      # specs well formed; Implemented requirements cited by tests
 make spec-new NAME=x # scaffold specs/NNNN-x/spec.md
@@ -320,7 +362,15 @@ make build           # bin/kavryctl, bin/gateway, bin/operator
 make docker-build    # local images tagged $(LOCAL_VERSION)
 make e2e-kind        # disposable Kind cluster, full product loop (scripts/e2e-kind.sh)
 make e2e-release RELEASE_VERSION=<v>   # validate published chart and images
+make demo-up         # create the Kind demo cluster (docs/DEMO.md)
+make demo-walkthrough  # narrated demo; resets demo state (DEMO_AUTO=1 to rehearse)
+make demo-forward    # port-forward the demo console (blocks)
+make demo-down       # delete the Kind demo cluster
 ```
+
+`make e2e-kind` upgrades from the previous published release
+(`UPGRADE_FROM_VERSION` in `scripts/e2e-kind.sh`); move that default to the
+new version after each release.
 
 Run one package's tests: `go test -race ./internal/gateway/...`.
 Toolchain: Go 1.26+, Node 22+ (console tests only), Docker, Helm 3 or 4 with the helm-unittest plugin,
@@ -345,6 +395,15 @@ the schema and cover template changes in `charts/kavrynt/tests/`.
   `X.Y.Z-(alpha|beta)[.N]`, be on `main`, and equal the chart version. Publishes
   to GHCR (canonical), mirrors to Docker Hub, Cosign-signs both, builds
   `kavryctl` for six platforms, pushes the OCI chart, then runs `e2e-release`.
+- `.github/workflows/agent-review.yml` (same-repo pull requests that touch code,
+  weekly on Fridays, manual runs): read-only Claude review and security
+  agents (`.claude/agents/`) report on the pull request and in a weekly issue.
+  Advisory only: it never blocks or edits; needs the `ANTHROPIC_API_KEY`
+  secret and skips without it. Claude runs with `--bare` and file tools only
+  (the diff is written to a file first). The security agent's findings are
+  never published, because the repository is public: the comment and the
+  issue carry only a status line, and the owner runs `kavrynt-security`
+  locally for the details.
 - Full procedure, verification, and failure handling: [docs/RELEASE.md](docs/RELEASE.md).
   Never overwrite a published tag; fix forward with the next prerelease number.
 
@@ -464,3 +523,44 @@ Keep the Kind workflow disposable and isolated from the user's current
 Kubernetes context. On macOS and Apple Silicon, build images locally and load
 them into Kind. Prefer port-forwarding over NodePort. Never modify or delete
 Kind clusters this workflow did not create. Details: [docs/E2E.md](docs/E2E.md).
+
+## Current State And Next Steps
+
+Snapshot of 2026-12-01. Refresh it with the commands below before relying on
+issue numbers, and update it when a release ships.
+
+- Latest release: `1.0.0-beta.5` (tag `v1.0.0-beta.5`, on `main`). `develop`
+  carries unreleased changes since then; the next release is
+  `1.0.0-beta.6`, cut with the `cut-release` skill.
+- Specs in `Draft` (do not implement them): SPEC-0025 approvals, SPEC-0043
+  console time ranges, SPEC-0046 to SPEC-0049 console tables, data freshness
+  and export, Playground, and polish (issues #191 to #194, #159).
+- Spec proposals in open pull requests: SPEC-0050 JSON-RPC errors on
+  `/mcp/` routes (#178, for #167), SPEC-0051 `kavryctl` flags through pflag
+  (#216, for #212), SPEC-0052 `stdio` MCP servers behind the Gateway (#220,
+  for #176). Review and merge a proposal before implementing it.
+- Accepted issues that still need a spec (labels `accepted`, `needs-spec`):
+  #167 plain `{"error"}` answers on `/mcp/`, #168 per-server timeout for tool
+  calls longer than 30 s, #169 alert on a rejected policy update, #172
+  `kavryctl inspect` flags and output, #191 to #194 console, #212 pflag.
+- Known gaps: approvals; `stdio` servers are not proxied; the Gateway's p95
+  latency tail (#173); tool discovery offers MCP `2025-06-18` while the
+  Gateway accepts up to `2026-07-28` (#198); the Cloud connector uploads no
+  traffic rollups; console history is in memory per replica.
+- Untriaged themes (`needs-triage`): MCP specification alignment and
+  extensions (#198 to #208), rate and concurrency limits (#184),
+  Ingress/HTTPRoute (#183), tool definition changes between discoveries
+  (#175), per-client views (#174), `kavryctl doctor` policy, audit, and
+  NetworkPolicy checks (#185), project hygiene before a CNCF Sandbox
+  application (#209 to #211).
+- Next, in [ROADMAP.md](ROADMAP.md) order: approvals for sensitive tool calls
+  (SPEC-0025, needs `Accepted`), audit delivery to Kavrynt Cloud end to end,
+  more `kavryctl doctor` checks; then the accepted issues above, one spec and
+  one pull request each.
+
+```bash
+git fetch --tags origin && git describe --tags --abbrev=0 origin/main
+gh issue list -R kavrynt/kavrynt --state open --label accepted
+gh pr list -R kavrynt/kavrynt --state open
+grep -l '| Status | Draft' specs/[0-9]*/spec.md
+```
