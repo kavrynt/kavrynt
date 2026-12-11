@@ -51,16 +51,22 @@ environment and require an owner approval.
 # 1. Confirm develop is green.
 gh run list -R kavrynt/kavrynt --branch develop --workflow qa.yml --limit 1
 
-# 2. Promote develop to main.
+# 2. Before tagging, review the MCP alignment page.
+#    Check docs/MCP-ALIGNMENT.md against the MCP changelog: add a table for
+#    any revision newer than the newest one there, update rows whose Kavrynt
+#    behavior changed, and confirm every spec it cites is still Implemented in
+#    specs/README.md.
+
+# 3. Promote develop to main.
 git switch main && git pull --ff-only
 git merge --no-ff develop -m "Release 0.0.2-beta.1"
 git push origin main
 
-# 3. Tag and push (the version must equal charts/kavrynt/Chart.yaml).
+# 4. Tag and push (the version must equal charts/kavrynt/Chart.yaml).
 git tag -a v0.0.2-beta.1 -m "Kavrynt 0.0.2-beta.1"
 git push origin v0.0.2-beta.1
 
-# 4. Watch the workflow.
+# 5. Watch the workflow.
 gh run watch -R kavrynt/kavrynt "$(gh run list -R kavrynt/kavrynt --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
 ```
 
