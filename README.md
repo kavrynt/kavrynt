@@ -127,7 +127,9 @@ registers and routes to endpoints that already exist.
 All components live in this repository, build from one Go module, and are
 released together under one version. The `MCPServer` API is the in-cluster
 source of truth; the separate Registry service was removed in `0.0.2-beta.1`
-([ADR-0002](docs/ADR-0002-Remove-In-Cluster-Registry.md)).
+([ADR-0002](docs/ADR-0002-Remove-In-Cluster-Registry.md)). How the runtime
+maps to the three most recent MCP specification revisions, SEP by SEP, is in
+[MCP spec alignment](docs/MCP-ALIGNMENT.md).
 
 The current MVP supports:
 
