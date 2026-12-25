@@ -48,19 +48,52 @@ environment and require an owner approval.
 ## Release Steps
 
 ```bash
-# 1. Confirm develop is green.
-gh run list -R kavrynt/kavrynt --branch develop --workflow qa.yml --limit 1
+set -euo pipefail
+test -z "$(git status --porcelain --untracked-files=all)"  # Include untracked files.
 
-# 2. Promote develop to main.
-git switch main && git pull --ff-only
-git merge --no-ff develop -m "Release 0.0.2-beta.1"
+# 1. Before tagging, review the MCP alignment page.
+#    Check docs/MCP-ALIGNMENT.md against the MCP changelog: add a table for
+#    any revision newer than the newest one there, update rows whose Kavrynt
+#    behavior changed, and confirm every spec it cites is still Implemented in
+#    specs/README.md.
+#    If edits are needed, commit them and land them on develop through a pull
+#    request before promotion.
+
+# 2. Sync local develop to the merged remote commit and verify that commit.
+git switch develop
+git fetch origin develop
+git merge --ff-only origin/develop
+DEVELOP_COMMIT=$(git rev-parse origin/develop)
+test "$(git rev-parse HEAD)" = "$DEVELOP_COMMIT"  # Stop if local develop has other commits.
+test -z "$(git status --porcelain --untracked-files=all)"
+make qa
+test -z "$(git status --porcelain --untracked-files=all)"  # QA must leave the verified commit unchanged.
+#    Confirm the QA workflow passed for this exact commit.
+gh run list -R kavrynt/kavrynt --commit "$DEVELOP_COMMIT" --workflow qa.yml \
+  --limit 1 --json conclusion --jq '.[0].conclusion' | grep -qx success
+```
+
+Before promotion, verify in GitHub that **every applicable required CI check**
+for `DEVELOP_COMMIT` passed, including CodeQL where required. The QA workflow
+check alone does not cover other workflows. Continue in the same shell only
+after confirming the repository's current required checks and their results.
+
+```bash
+set -euo pipefail
+
+# 3. Promote the verified develop commit to main.
+git fetch origin develop
+test "$(git rev-parse origin/develop)" = "$DEVELOP_COMMIT"  # Reverify if develop advanced.
+git switch main
+git pull --ff-only origin main
+git merge --no-ff "$DEVELOP_COMMIT" -m "Release 0.0.2-beta.1"
 git push origin main
 
-# 3. Tag and push (the version must equal charts/kavrynt/Chart.yaml).
+# 4. Tag and push (the version must equal charts/kavrynt/Chart.yaml).
 git tag -a v0.0.2-beta.1 -m "Kavrynt 0.0.2-beta.1"
 git push origin v0.0.2-beta.1
 
-# 4. Watch the workflow.
+# 5. Watch the workflow.
 gh run watch -R kavrynt/kavrynt "$(gh run list -R kavrynt/kavrynt --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
 ```
 
